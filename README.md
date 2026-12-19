@@ -108,3 +108,20 @@ checkpoints/    long-run weights
   footpaths. Decide if tracks count as roads.
 - High-resolution imagery for validation (300-500 hand-labelled tiles)?
 - Single-year input for the first baseline (suggested).
+
+## Copernicus-FM backbone (19 Dec 2026)
+
+`nrt.fm.CopernicusFeatureExtractor` wraps the frozen Copernicus-FM ViT-base
+(code vendored in `third_party/Copernicus-FM`, weights in
+`third_party/weights/`, 533 MB). `--model fm-unet` attaches a 1.02M-param
+upsampling decoder to it, so the FM is never trained - only the head.
+
+```bash
+.venv/bin/python -m nrt.train --data synthetic --size 128 --model fm-unet \
+    --epochs 2 --batch 4 --out outputs/smoke_fm_unet
+```
+
+Synthetic smoke run: val F1 0.955 after 2 epochs (28-44 s/epoch on the 4070).
+Again a pipeline check, not model evidence. Input 128 px with `--fm-kernel 4`
+gives a 32x32 token grid - coarse for 1-2 px roads, so watch thin-road recall
+on real imagery. `--fm-kernel 2` doubles the token grid if VRAM allows.

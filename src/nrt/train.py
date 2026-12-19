@@ -34,7 +34,9 @@ def get_args(argv=None):
                    help="one or more tile roots for --data tiles")
     p.add_argument("--block-px", type=int, default=1024,
                    help="spatial block size for train/val splits (0 = random tiles)")
-    p.add_argument("--model", choices=["unet", "unet++"], default="unet")
+    p.add_argument("--model", choices=["unet", "unet++", "fm-unet"], default="unet")
+    p.add_argument("--fm-kernel", type=int, default=4,
+                   help="Copernicus-FM patch size in input pixels (fm-unet)")
     p.add_argument("--in-ch", type=int, default=6)
     p.add_argument("--norm", choices=["bn", "gn"], default="bn",
                    help="BatchNorm (default) or GroupNorm (small batches)")
@@ -146,7 +148,7 @@ def main(argv=None):
     model = build_model(args.model, in_ch=args.in_ch,
                         input_upsample=args.input_upsample,
                         deep_supervision=(args.model == "unet++"),
-                        norm=args.norm).to(device)
+                        norm=args.norm, fm_kernel=args.fm_kernel).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"model={args.model} params={n_params/1e6:.2f}M device={device}")
 

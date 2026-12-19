@@ -9,6 +9,8 @@ Thin-road adjustments from the working document:
 The encoder is a standard ResNet-34 body without the ImageNet stem
 strides; pretrained weights are optional (offline runs use random init).
 """
+import math
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -173,11 +175,54 @@ class UNetPlusPlus(nn.Module):
         return outs if self.deep_supervision else outs[-1]
 
 
-def build_model(name, in_ch=6, out_ch=1, input_upsample=2, deep_supervision=False, norm="bn"):
+class FMUNet(nn.Module):
+    """Frozen Copernicus-FM encoder + lightweight upsampling decoder head."""
+
+    def __init__(self, in_ch=6, out_ch=1, input_upsample=1, norm="bn",
+                 fm_kernel=4, decoder_ch=128):
+        super().__init__()
+        from .fm import CopernicusFeatureExtractor
+        self.input_upsample = input_upsample
+        self.fm_kernel = fm_kernel
+        self.encoder = CopernicusFeatureExtractor(kernel_size=fm_kernel)
+        # 3 intermediate maps, each 768 ch, at H/kernel resolution
+        self.reduce = nn.Sequential(
+            nn.Conv2d(768 * 3, decoder_ch, 1, bias=False),
+            make_norm(norm, decoder_ch), nn.ReLU(inplace=True))
+        n_up = int(round(math.log2(fm_kernel)))
+        self.up = nn.ModuleList()
+        self.conv = nn.ModuleList()
+        for _ in range(n_up):
+            self.up.append(nn.ConvTranspose2d(decoder_ch, decoder_ch, 2, 2))
+            self.conv.append(ConvBlock(decoder_ch, decoder_ch, norm=norm))
+        self.head = nn.Conv2d(decoder_ch, out_ch, 1)
+
+    def forward(self, x):
+        if self.input_upsample > 1:
+            x = F.interpolate(x, scale_factor=self.input_upsample,
+                              mode="bilinear", align_corners=False)
+        feats = self.encoder(x)
+        d = self.reduce(torch.cat(feats, dim=1))
+        for up, conv in zip(self.up, self.conv):
+            d = conv(up(d))
+        if d.shape[-2:] != x.shape[-2:]:
+            d = F.interpolate(d, size=x.shape[-2:], mode="bilinear",
+                              align_corners=False)
+        out = self.head(d)
+        if self.input_upsample > 1:
+            out = F.interpolate(out, scale_factor=1 / self.input_upsample,
+                               mode="bilinear", align_corners=False)
+        return out
+
+
+def build_model(name, in_ch=6, out_ch=1, input_upsample=2, deep_supervision=False, norm="bn",
+                fm_kernel=4):
     name = name.lower()
     if name in ("unet", "u-net"):
         return UNet(in_ch, out_ch, input_upsample=input_upsample, norm=norm)
     if name in ("unet++", "unetpp", "unet_plus_plus"):
         return UNetPlusPlus(in_ch, out_ch, input_upsample=input_upsample,
                             deep_supervision=deep_supervision, norm=norm)
+    if name in ("fm-unet", "fm_unet", "fm"):
+        return FMUNet(in_ch, out_ch, input_upsample=1, norm=norm, fm_kernel=fm_kernel)
     raise ValueError(f"unknown model {name}")

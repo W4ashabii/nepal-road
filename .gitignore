@@ -6,3 +6,4 @@ checkpoints/
 data/processed/
 data/raw/
 *.egg-info/
+third_party/weights/

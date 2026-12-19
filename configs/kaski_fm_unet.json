@@ -1,0 +1,14 @@
+{
+  "data": "tiles",
+  "tiles": ["data/processed/kaski"],
+  "model": "fm-unet",
+  "fm-kernel": 4,
+  "epochs": 20,
+  "batch": 4,
+  "lr": 0.001,
+  "pos_weight": 5.0,
+  "w_focal": 0.5,
+  "w_cldice": 0.3,
+  "block-px": 1024,
+  "out": "outputs/kaski_fm_unet"
+}
