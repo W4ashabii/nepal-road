@@ -50,8 +50,8 @@ class SentinelRoadTiles(Dataset):
                 f"first (see scripts/prepare_tiles.py and README)")
         img = np.load(img_path).astype(np.float32)
         if self.normalize:
-            m = np.array(MEAN)[:, None, None]
-            s = np.array(STD)[:, None, None]
+            m = np.array(MEAN, dtype=np.float32)[:, None, None]
+            s = np.array(STD, dtype=np.float32)[:, None, None]
             img = (img - m) / s
         return torch.from_numpy(img), torch.from_numpy(mask)
 
