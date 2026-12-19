@@ -1,0 +1,11 @@
+{
+  "data": "synthetic",
+  "model": "unet++",
+  "epochs": 8,
+  "batch": 16,
+  "lr": 0.002,
+  "pos_weight": 5.0,
+  "w_focal": 0.0,
+  "w_cldice": 0.0,
+  "out": "outputs/smoke_unetpp"
+}

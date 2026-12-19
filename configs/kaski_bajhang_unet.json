@@ -1,0 +1,15 @@
+{
+  "data": "tiles",
+  "tiles": ["data/processed/kaski"],
+  "model": "unet",
+  "epochs": 30,
+  "batch": 2,
+  "accum": 4,
+  "lr": 0.001,
+  "pos_weight": 5.0,
+  "w_focal": 0.5,
+  "w_cldice": 0.3,
+  "norm": "bn",
+  "block-px": 1024,
+  "out": "outputs/kaski_unet"
+}
