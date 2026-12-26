@@ -27,6 +27,8 @@ import argparse
 import json
 import math
 import sys
+import time
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -115,6 +117,75 @@ def download(args):
     print(f"saved {out}")
 
 
+
+# --------------------------------------------------------------------------
+# chips512 layout: UTM request, 512 px chips, 6 bands + validity count
+# --------------------------------------------------------------------------
+def download_chips512(args):
+    import openeo
+    from nrt.utm import epsg_for, lonlat_to_utm
+
+    lat0, lon0 = (float(v) for v in args.center.split(","))
+    epsg = epsg_for(lon0, lat0)
+    E0, N0 = lonlat_to_utm(lon0, lat0)
+    half = args.box_km * 1000 / 2
+    e0 = math.floor((float(E0) - half) / 10) * 10
+    n0 = math.floor((float(N0) - half) / 10) * 10
+    e1 = math.ceil((float(E0) + half) / 10) * 10
+    n1 = math.ceil((float(N0) + half) / 10) * 10
+    print(f"layout chips512: centre {lat0},{lon0} -> EPSG:{epsg}, "
+          f"extent E {e0:.0f}..{e1:.0f} N {n0:.0f}..{n1:.0f} "
+          f"({(e1-e0)/1000:.0f}x{(n1-n0)/1000:.0f} km, snapped to 10 m)")
+    if args.dry_run:
+        print("dry run: not contacting the backend")
+        return
+
+    c = openeo.connect("openeo.dataspace.copernicus.eu").authenticate_oidc()
+    t0, t1 = args.season.split(":")
+    cube = c.load_collection(
+        "SENTINEL2_L2A",
+        spatial_extent=dict(west=e0, south=n0, east=e1, north=n1,
+                            crs=f"EPSG:{epsg}"),
+        temporal_extent=[t0, t1],
+        bands=BANDS + ["SCL"],
+        max_cloud_cover=args.max_cloud,
+    )
+    scl = cube.band("SCL")
+    # 0 no-data, 1 saturated, 3 shadow, 8/9 cloud, 10 cirrus
+    bad = ((scl == 0) | (scl == 1) | (scl == 3) | (scl == 8) |
+           (scl == 9) | (scl == 10))
+    cube = cube.mask(bad)
+    count = cube.filter_bands(["B02"]).reduce_dimension(dimension="t",
+                                                       reducer="count")
+    comp = cube.filter_bands(BANDS).reduce_dimension(dimension="t",
+                                                    reducer="median")
+    comp = comp.resample_spatial(resolution=10, projection=epsg, method="cubic")
+    count = count.resample_spatial(resolution=10, projection=epsg, method="near")
+    count = count.rename_labels(dimension="bands", target=["valid_count"])
+    stacked = comp.merge_cubes(count)
+    result = stacked.save_result(format="GTiff")
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
+    job = c.create_job(result,
+                       title=f"{args.district_dir} chips512 {args.season}")
+    print(f"job id: {job.job_id}")
+    job.start_and_wait()
+    files = job.get_results().download_files(target=out_dir)
+    dt = time.time() - t_start
+    print(f"job {job.job_id} finished in {dt/60:.1f} min; files:")
+    for f in files:
+        print("  ", f)
+    meta = dict(season=args.season, crs=f"EPSG:{epsg}",
+                transform=dict(x0=e0, ytop=n1, pixel=10.0),
+                bands=BANDS + ["valid_count"],
+                scaling="raw DN 0-10000, divide by 10000 to match the chips; valid_count in observations",
+                export_date=date.today().isoformat(), job_id=job.job_id,
+                layout="chips512", offset=None)
+    (out_dir / "metadata.json").write_text(json.dumps(meta, indent=1))
+
+
 # --------------------------------------------------------------------------
 # stage 2: cut the composite into tiles
 # --------------------------------------------------------------------------
@@ -195,6 +266,10 @@ def main():
     d.add_argument("--max-cloud", type=int, default=60)
     d.add_argument("--job", action="store_true", help="batch job (recommended)")
     d.add_argument("--dry-run", action="store_true")
+    d.add_argument("--layout", choices=["tiles256", "chips512"], default="tiles256")
+    d.add_argument("--center", default=None, help="lat,lon (chips512)")
+    d.add_argument("--box-km", type=float, default=5.0, help="box side (chips512)")
+    d.add_argument("--out-dir", default="outputs/export_check")
     d.set_defaults(func=download)
 
     c = sub.add_parser("cut", help="cut a composite into image.npy tiles")
@@ -205,7 +280,12 @@ def main():
     c.set_defaults(func=cut)
 
     args = p.parse_args()
-    args.func(args)
+    if args.cmd == "download" and args.layout == "chips512":
+        if not args.center:
+            p.error("--center lat,lon is required with --layout chips512")
+        download_chips512(args)
+    else:
+        args.func(args)
 
 
 if __name__ == "__main__":
